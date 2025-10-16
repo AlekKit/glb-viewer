@@ -1,0 +1,12 @@
+{
+  "models": [
+    {
+      "name": "Sample house (R2)",
+      "url": "https://YOUR-R2-DOMAIN/house.glb"
+    },
+    {
+      "name": "Sample car (R2)",
+      "url": "https://YOUR-R2-DOMAIN/car.glb"
+    }
+  ]
+}

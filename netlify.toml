@@ -1,0 +1,14 @@
+# Netlify config (no build step; publish root)
+[build]
+  publish = "."
+
+# Optional headers to help browsers detect file types
+[[headers]]
+  for = "/models/*.glb"
+  [headers.values]
+    Content-Type = "model/gltf-binary"
+
+[[headers]]
+  for = "/models/*.gltf"
+  [headers.values]
+    Content-Type = "model/gltf+json"

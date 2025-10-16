@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>3D Model Viewer (Netlify + R2)</title>
+    <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+    <style>
+      :root{--bg:#0f1115;--panel:#161a22;--line:#252a36;--fg:#e8eaee;--muted:#98a2b3}
+      html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial}
+      header{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+      header .brand{font-weight:700;letter-spacing:.2px}
+      header select,header input{background:#111521;border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:8px 10px}
+      header button{background:#1f6feb;border:0;color:#fff;border-radius:10px;padding:8px 12px;cursor:pointer}
+      header .hint{color:var(--muted)}
+      main{height:calc(100% - 56px)}
+      model-viewer{width:100%;height:100%;background:#0c0f14}
+      .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+      .grow{flex:1 1 300px}
+      a{color:#8ab4ff}
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">3D Viewer</div>
+      <div class="row grow">
+        <select id="modelList" class="grow"></select>
+        <input id="directUrl" class="grow" placeholder="Or paste full GLB URL (https://...)" />
+        <button id="loadBtn">Load</button>
+      </div>
+      <span class="hint">Tip: use ?model=URL in the QR link</span>
+    </header>
+    <main>
+      <model-viewer id="mv"
+        src=""
+        camera-controls
+        auto-rotate
+        shadow-intensity="0.7"
+        touch-action="pan-y"
+        alt="3D model">
+      </model-viewer>
+    </main>
+    <script>
+      const mv = document.getElementById('mv');
+      const list = document.getElementById('modelList');
+      const input = document.getElementById('directUrl');
+      const btn = document.getElementById('loadBtn');
+
+      // 1) Load manifest of models (models.json) - simple static file you edit.
+      async function loadManifest() {
+        try {
+          const resp = await fetch('models.json', {cache:'no-cache'});
+          if (!resp.ok) throw new Error('models.json not found');
+          const data = await resp.json();
+          list.innerHTML = '';
+          data.models.forEach((m) => {
+            const opt = document.createElement('option');
+            opt.value = m.url;
+            opt.textContent = m.name || m.url;
+            list.appendChild(opt);
+          });
+          return data;
+        } catch (e) {
+          // Fallback to empty list
+          list.innerHTML = '';
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = '(Add models to models.json)';
+          list.appendChild(opt);
+          return {models:[]};
+        }
+      }
+
+      function setModel(url) {
+        if (!url) return;
+        mv.src = url;
+        const u = new URL(location.href);
+        u.searchParams.set('model', url);
+        history.replaceState(null, '', u);
+      }
+
+      btn.addEventListener('click', () => {
+        const url = input.value.trim() || list.value;
+        setModel(url);
+      });
+
+      // Support drag & drop (desktop testing)
+      document.addEventListener('dragover', e => e.preventDefault());
+      document.addEventListener('drop', e => {
+        e.preventDefault();
+        const file = e.dataTransfer?.files?.[0];
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        setModel(url);
+      });
+
+      (async function init() {
+        await loadManifest();
+        const params = new URLSearchParams(location.search);
+        const p = params.get('model');
+        if (p) {
+          input.value = p;
+          setModel(p);
+        } else if (list.value) {
+          setModel(list.value);
+        }
+      })();
+    </script>
+  </body>
+</html>
