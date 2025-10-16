@@ -1,110 +1,145 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>3D Model Viewer (Netlify + R2)</title>
-    <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
-    <style>
-      :root{--bg:#0f1115;--panel:#161a22;--line:#252a36;--fg:#e8eaee;--muted:#98a2b3}
-      html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial}
-      header{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
-      header .brand{font-weight:700;letter-spacing:.2px}
-      header select,header input{background:#111521;border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:8px 10px}
-      header button{background:#1f6feb;border:0;color:#fff;border-radius:10px;padding:8px 12px;cursor:pointer}
-      header .hint{color:var(--muted)}
-      main{height:calc(100% - 56px)}
-      model-viewer{width:100%;height:100%;background:#0c0f14}
-      .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-      .grow{flex:1 1 300px}
-      a{color:#8ab4ff}
-    </style>
-  </head>
-  <body>
-    <header>
-      <div class="brand">3D Viewer</div>
-      <div class="row grow">
-        <select id="modelList" class="grow"></select>
-        <input id="directUrl" class="grow" placeholder="Or paste full GLB URL (https://...)" />
-        <button id="loadBtn">Load</button>
-      </div>
-      <span class="hint">Tip: use ?model=URL in the QR link</span>
-    </header>
-    <main>
-      <model-viewer id="mv"
-        src=""
-        camera-controls
-        auto-rotate
-        shadow-intensity="0.7"
-        touch-action="pan-y"
-        alt="3D model">
-      </model-viewer>
-    </main>
-    <script>
-      const mv = document.getElementById('mv');
-      const list = document.getElementById('modelList');
-      const input = document.getElementById('directUrl');
-      const btn = document.getElementById('loadBtn');
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>3D Viewer (Hybrid: Model-Viewer + Three.js Fallback)</title>
+  <!-- Primary: model-viewer -->
+  <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+  <!-- Fallback: three.js + loaders -->
+  <script src="https://unpkg.com/three@0.154.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.154.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://unpkg.com/three@0.154.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    :root{--bg:#0f1115;--fg:#e8eaee;--muted:#98a2b3}
+    html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial}
+    header{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #252a36;background:#161a22}
+    header input{background:#111521;border:1px solid #252a36;color:var(--fg);border-radius:10px;padding:8px 10px;flex:1}
+    header button{background:#1f6feb;border:0;color:#fff;border-radius:10px;padding:8px 12px;cursor:pointer}
+    header .hint{color:var(--muted)}
+    main{height:calc(100% - 56px);position:relative}
+    model-viewer, #three-container{position:absolute;inset:0;width:100%;height:100%;background:#0c0f14}
+    #three-container{display:none}
+    #msg{position:absolute;left:12px;bottom:12px;color:#cbd5e1;font-size:12px;opacity:.9;pointer-events:none}
+  </style>
+</head>
+<body>
+  <header>
+    <input id="urlInput" placeholder="Paste GLB URL (https://...)" />
+    <button id="loadBtn">Load</button>
+    <span class="hint">Tip: add ?model=URL or ?engine=three</span>
+  </header>
+  <main>
+    <model-viewer id="mv" camera-controls shadow-intensity="0.7" auto-rotate background-color="#0c0f14"></model-viewer>
+    <div id="three-container"></div>
+    <div id="msg"></div>
+  </main>
+  <script>
+    const qs = new URLSearchParams(location.search);
+    const initialUrl = qs.get('model') || '';
+    const forceThree = (qs.get('engine') || '').toLowerCase() === 'three';
+    const mv = document.getElementById('mv');
+    const threeWrap = document.getElementById('three-container');
+    const urlInput = document.getElementById('urlInput');
+    const loadBtn = document.getElementById('loadBtn');
+    const msg = document.getElementById('msg');
+    function log(m){ msg.textContent = m || ''; }
 
-      // 1) Load manifest of models (models.json) - simple static file you edit.
-      async function loadManifest() {
-        try {
-          const resp = await fetch('models.json', {cache:'no-cache'});
-          if (!resp.ok) throw new Error('models.json not found');
-          const data = await resp.json();
-          list.innerHTML = '';
-          data.models.forEach((m) => {
-            const opt = document.createElement('option');
-            opt.value = m.url;
-            opt.textContent = m.name || m.url;
-            list.appendChild(opt);
-          });
-          return data;
-        } catch (e) {
-          // Fallback to empty list
-          list.innerHTML = '';
-          const opt = document.createElement('option');
-          opt.value = '';
-          opt.textContent = '(Add models to models.json)';
-          list.appendChild(opt);
-          return {models:[]};
+    function hasWebGL(){
+      try {
+        const c = document.createElement('canvas');
+        return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl')));
+      } catch(e){ return false; }
+    }
+
+    function useModelViewer(url){
+      threeWrap.style.display = 'none';
+      mv.style.display = 'block';
+      mv.src = url;
+      const u = new URL(location.href);
+      u.searchParams.set('model', url);
+      u.searchParams.delete('engine');
+      history.replaceState(null, '', u);
+      let rendered = false;
+      const onLoad = () => { rendered = true; mv.removeEventListener('load', onLoad); log(''); };
+      mv.addEventListener('load', onLoad, { once:true });
+      setTimeout(() => {
+        if (!rendered) {
+          log('Switching to iPhone-safe fallback…');
+          useThree(url);
         }
-      }
+      }, 2000);
+    }
 
-      function setModel(url) {
-        if (!url) return;
-        mv.src = url;
-        const u = new URL(location.href);
-        u.searchParams.set('model', url);
-        history.replaceState(null, '', u);
-      }
-
-      btn.addEventListener('click', () => {
-        const url = input.value.trim() || list.value;
-        setModel(url);
+    function useThree(url){
+      mv.style.display = 'none';
+      threeWrap.style.display = 'block';
+      const container = threeWrap;
+      container.innerHTML = '';
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0c0f14);
+      const camera = new THREE.PerspectiveCamera(60, container.clientWidth/container.clientHeight, 0.1, 2000);
+      camera.position.set(2.5, 1.6, 2.5);
+      const renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'high-performance'});
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      container.appendChild(renderer.domElement);
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
+      hemi.position.set(0, 1, 0);
+      scene.add(hemi);
+      const dir = new THREE.DirectionalLight(0xffffff, 1.0);
+      dir.position.set(5, 10, 7);
+      scene.add(dir);
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      const loader = new THREE.GLTFLoader();
+      loader.load(url, (gltf) => {
+        const root = gltf.scene || gltf.scenes[0];
+        root.traverse(obj => {
+          if (obj.isMesh) { obj.castShadow = obj.receiveShadow = true; }
+        });
+        scene.add(root);
+        const box = new THREE.Box3().setFromObject(root);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        root.position.sub(center);
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const dist = maxDim * 1.8;
+        camera.position.set(center.x + dist, center.y + dist*0.6, center.z + dist);
+        controls.target.copy(new THREE.Vector3(0,0,0));
+        controls.update();
+        log('');
+      }, (xhr) => {
+        log(`Loading… ${(xhr.loaded / (xhr.total||1) * 100).toFixed(0)}%`);
+      }, (err) => {
+        log('Failed to load model. Check CORS/URL.');
+        console.error(err);
       });
+      function onResize(){
+        const w = container.clientWidth, h = container.clientHeight;
+        camera.aspect = w/h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+      window.addEventListener('resize', onResize);
+      (function animate(){ requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); })();
+    }
 
-      // Support drag & drop (desktop testing)
-      document.addEventListener('dragover', e => e.preventDefault());
-      document.addEventListener('drop', e => {
-        e.preventDefault();
-        const file = e.dataTransfer?.files?.[0];
-        if (!file) return;
-        const url = URL.createObjectURL(file);
-        setModel(url);
-      });
+    loadBtn.addEventListener('click', () => {
+      const url = urlInput.value.trim();
+      if (!url) return;
+      if (forceThree) useThree(url); else useModelViewer(url);
+    });
 
-      (async function init() {
-        await loadManifest();
-        const params = new URLSearchParams(location.search);
-        const p = params.get('model');
-        if (p) {
-          input.value = p;
-          setModel(p);
-        } else if (list.value) {
-          setModel(list.value);
-        }
-      })();
-    </script>
-  </body>
+    (function init(){
+      urlInput.value = initialUrl;
+      if (!hasWebGL()){ log('WebGL is unavailable on this device/browser.'); return; }
+      if (!initialUrl){ log('Paste a GLB URL to begin.'); return; }
+      if (forceThree) useThree(initialUrl); else useModelViewer(initialUrl);
+    })();
+  </script>
+</body>
 </html>
